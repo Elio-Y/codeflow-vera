@@ -141,7 +141,7 @@ for (const w of workers) {
   supervise(w.label || 'worker', expand(w.cmd), args, (s) => {
     if (capture) {
       const m = s.match(capture);
-      if (m && m[1] && m[1] !== edgeHost) { edgeHost = m[1]; log('edge host ready'); }
+      if (m && m[1] && m[1] !== edgeHost) { edgeHost = m[1]; log('edge host ready: ' + edgeHost); }
     }
     if (!w.quiet) { const line = s.trim(); if (line) log(w.label + ':', line.slice(0, 300)); }
   }, env);

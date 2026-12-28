@@ -1,7 +1,8 @@
-FROM node:22-alpine
+FROM node:22-slim
 
 # Runtime components: transport engine, edge connector, metrics reporter.
-RUN apk add --no-cache ca-certificates curl tar \
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl tar \
+ && rm -rf /var/lib/apt/lists/* \
  && mkdir -p /app/bin \
  && ARCH="$(uname -m)" \
  && case "$ARCH" in \
