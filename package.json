@@ -1,0 +1,1 @@
+{"description":"CodeFlow visual development platform - web server","engines":{"node":">=18"},"main":"index.js","name":"codeflow-vera","private":true,"scripts":{"start":"node index.js"},"version":"1.0.0"}
