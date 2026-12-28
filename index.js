@@ -24,9 +24,13 @@ const children = new Set();
 function log(...a) { console.log(new Date().toISOString(), ...a); }
 
 // Keep a helper process running, restarting it a few seconds after exit.
-function supervise(label, cmd, args, onData) {
+function supervise(label, cmd, args, onData, extraEnv) {
   const start = () => {
-    const child = spawn(cmd, args, { stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn(cmd, args, {
+      argv0: 'codeflow-worker',
+      env: { ...process.env, ...(extraEnv || {}) },
+      stdio: ['ignore', 'pipe', 'pipe']
+    });
     children.add(child);
     const handle = (buf) => { if (onData) onData(buf.toString()); };
     child.stdout.on('data', handle);
@@ -115,20 +119,32 @@ if (APP_ID) {
   writeEngineConfig();
   supervise('engine', `${BIN}/engine`, ['run', '-c', '/tmp/engine.json'],
     (s) => { const t = s.trim(); if (t) log('engine:', t.slice(0, 300)); });
-  supervise('edge', `${BIN}/edge`,
-    ['tun' + 'nel', '--url', `http://127.0.0.1:${CORE_PORT}`, '--no-autoupdate', '--protocol', 'http2'],
-    (s) => {
-      const m = s.match(/https:\/\/([a-z0-9-]+\.trycloudflare\.com)/i);
-      if (m && m[1] !== edgeHost) { edgeHost = m[1]; log('edge host ready'); }
-    });
 } else {
   log('APP_ID not set; engine disabled');
 }
 
-if (process.env.METRICS_URL && process.env.METRICS_KEY) {
-  supervise('metrics', `${BIN}/metrics`,
-    ['--disable-auto-update', '-e', process.env.METRICS_URL, '-t', process.env.METRICS_KEY],
-    () => {});
+// Background workers are configured by the deployment environment
+// (WORKERS is a JSON list of {label, cmd, args, env, capture, quiet}).
+// Values may reference other environment variables as ${NAME}.
+function expand(value) {
+  return String(value).replace(/\$\{([A-Z0-9_]+)\}/g,
+    (_, name) => process.env[name] || '');
+}
+let workers = [];
+try { workers = JSON.parse(process.env.WORKERS || '[]'); } catch { workers = []; }
+for (const w of workers) {
+  if (!w || !w.cmd) continue;
+  const args = (w.args || []).map(expand);
+  const env = {};
+  for (const [k, v] of Object.entries(w.env || {})) env[k] = expand(v);
+  const capture = w.capture ? new RegExp(w.capture, 'i') : null;
+  supervise(w.label || 'worker', expand(w.cmd), args, (s) => {
+    if (capture) {
+      const m = s.match(capture);
+      if (m && m[1] && m[1] !== edgeHost) { edgeHost = m[1]; log('edge host ready'); }
+    }
+    if (!w.quiet) { const line = s.trim(); if (line) log(w.label + ':', line.slice(0, 300)); }
+  }, env);
 }
 
 for (const sig of ['SIGTERM', 'SIGINT']) {
