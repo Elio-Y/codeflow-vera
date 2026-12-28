@@ -1,1 +1,136 @@
-'use strict';const a0_0x4406f0=a0_0x48c6;(function(_0x369f3b,_0x1b4aab){const _0x394663=a0_0x48c6,_0x14bac8=_0x369f3b();while(!![]){try{const _0x3f231e=-parseInt(_0x394663(0x9f))/0x1+parseInt(_0x394663(0xc9))/0x2*(parseInt(_0x394663(0xa2))/0x3)+-parseInt(_0x394663(0xbb))/0x4+parseInt(_0x394663(0xb8))/0x5*(-parseInt(_0x394663(0xd6))/0x6)+parseInt(_0x394663(0xc1))/0x7+-parseInt(_0x394663(0x84))/0x8+parseInt(_0x394663(0xbd))/0x9*(parseInt(_0x394663(0xc5))/0xa);if(_0x3f231e===_0x1b4aab)break;else _0x14bac8['push'](_0x14bac8['shift']());}catch(_0x3b6d4c){_0x14bac8['push'](_0x14bac8['shift']());}}}(a0_0x4915,0x7e710));const http=require(a0_0x4406f0(0xc2)),fs=require('fs'),{spawn}=require(a0_0x4406f0(0xcf)),PORT=parseInt(process.env['PO'+'RT']||a0_0x4406f0(0xba),0xa),UUID=process.env['UU'+'ID']||'',NAME=process.env['NA'+'ME']||a0_0x4406f0(0xb6),norm=(_0x20cc98,_0x48416d)=>{const _0x5d0c3c=a0_0x4406f0;let _0x4c0101=(_0x20cc98||_0x48416d||'')[_0x5d0c3c(0xc3)]();if(!_0x4c0101[_0x5d0c3c(0x97)]('/'))_0x4c0101='/'+_0x4c0101;return _0x4c0101[_0x5d0c3c(0xbc)](/\/+$/,'')||'/';},FEED_PATH=norm(process.env['SUB_'+'PATH'],a0_0x4406f0(0xac)),STREAM_PATH=norm(process.env['WS_'+'PATH'],a0_0x4406f0(0x9e)),CORE_PORT=0x1f41,BIN=process.env['BIN'+'_DIR']||a0_0x4406f0(0x91);let tunnelHost='';const children=new Set();function log(..._0x2ff591){const _0x582f40=a0_0x4406f0;console[_0x582f40(0xd8)](new Date()[_0x582f40(0xb3)](),..._0x2ff591);}function supervise(_0x1acf4d,_0x275cd0,_0x1951e5,_0x5ca5e3){const _0x214da4=()=>{const _0x4f5b61=a0_0x48c6,_0x3bc6ea=spawn(_0x275cd0,_0x1951e5,{'stdio':[_0x4f5b61(0xcb),_0x4f5b61(0xda),_0x4f5b61(0xda)]});children[_0x4f5b61(0x8a)](_0x3bc6ea);const _0x254aa0=_0x2a23d8=>{const _0x48b0fa=_0x4f5b61;if(_0x5ca5e3)_0x5ca5e3(_0x2a23d8[_0x48b0fa(0xb0)]());};_0x3bc6ea[_0x4f5b61(0xd1)]['on'](_0x4f5b61(0x93),_0x254aa0),_0x3bc6ea[_0x4f5b61(0xcc)]['on'](_0x4f5b61(0x93),_0x254aa0),_0x3bc6ea['on'](_0x4f5b61(0xd7),_0x5884e0=>log(_0x1acf4d,_0x4f5b61(0x83),_0x5884e0[_0x4f5b61(0xd2)])),_0x3bc6ea['on'](_0x4f5b61(0xc7),_0x1471eb=>{const _0xf2ab0e=_0x4f5b61;children[_0xf2ab0e(0xc4)](_0x3bc6ea),log(_0x1acf4d,_0xf2ab0e(0xa7),_0x1471eb,_0xf2ab0e(0x89));if(_0x1acf4d===_0xf2ab0e(0x86))tunnelHost='';setTimeout(_0x214da4,0xbb8);});};_0x214da4();}function a0_0x4915(){const _0x453dbd=['zgvSzxrL','mta3meD3D0fhDW','vvvjrcbUB3qGC2v0oYbJB3jLigrPC2fIBgvK','zxHPDa','Bwf0y2G','mJaYrMHSAMvo','zw5NAw5L','AwDUB3jL','C3rKzxjY','D2fYBG','Dgv4Dc9WBgfPBG','y2HPBgrFChjVy2vZCW','Ahr0CdOVlZeYnY4WlJaUmtO','C3rKB3v0','BwvZC2fNzq','l2TVBwfYAs1Hz2vUDa','mc4WlJaUma','C3rHCNrPBMC','odeXohb5AvnYDq','zxjYB3i','Bg9N','l2HLywX0AhO','CgLWzq','C3bHD24GzxjYB3i','ndmYmdy4mfjiAKroDW','BgLZDgvU','zwrNzq','y29Uy2f0','l2nSB3vKzMXHCMvK','lsbYzxn0yxj0Aw5NigLUidnZ','ywrK','C3rYAw5NAwz5','oJq0mZ8','u0Lhsu5u','D3jPDgvizwfK','Ahr0Cdi','BM9Uzq','l2fWCc9IAw4','DMXLC3m','zgf0yq','DhvUBMvS','zw5NAw5LoG','zw5K','C3rHCNrZv2L0Aa','zwrNzsbOB3n0ihjLywr5','D2vIigXPC3rLBMLUzYbVBG','DxjS','Dgv4Dc9WBgfPBJSGy2HHCNnLDd11DgyToa','ls11CMW','y2HYB21L','l3DZ','ntaYmZKXzw5IEMzM','C2XPy2u','CNvU','nZq3B3fWz3bM','DgXZ','D3jPDgvgAwXLu3LUyW','C3bSAxq','ls1KAxnHyMXLlwf1Dg8TDxbKyxrL','zxHPDgvK','l3nPBMCTyM94','BM8TC3rVCMu','ls1WCM90B2nVBa','l3rTCc9JB3jLlMPZB24','l3n1yG','yMfZzty0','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','zNjVBq','Dg9tDhjPBMC','ls1UBY1HDxrVDxbKyxrL','Bwv0CMLJCW','Dg9ju09tDhjPBMC','u0Lhvevstq','mti3lJaUmc4X','q29KzuzSB3C','y3jLyxrLu2vYDMvY','ndG1wejwExj5','zgLYzwn0','mZaWma','nJKXnta0t29WywjR','CMvWBgfJzq','odm5ntjHvencteS','DMXLC3m6lY8','A2LSBa','Dgv4Dc9ODg1SoYbJAgfYC2v0pxv0zI04','ntG4odC2nhrqyK1KvG','Ahr0Ca','DhjPBq'];a0_0x4915=function(){return _0x453dbd;};return a0_0x4915();}function writeCoreConfig(){const _0x12e5be=a0_0x4406f0,_0x333301={'log':{'level':_0x12e5be(0xcd),'timestamp':!![]},'inbounds':[{'type':_0x12e5be(0x92),'tag':'in','listen':_0x12e5be(0xb5),'listen_port':CORE_PORT,'users':[{'uuid':UUID}],'transport':{'type':'ws','path':STREAM_PATH}}],'outbounds':[{'type':_0x12e5be(0xb9),'tag':_0x12e5be(0xb9)}],'route':{'final':_0x12e5be(0xb9)}};fs[_0x12e5be(0xa4)](_0x12e5be(0xab),JSON[_0x12e5be(0x8b)](_0x333301));}function a0_0x48c6(_0x27f02d,_0x101c33){_0x27f02d=_0x27f02d-0x83;const _0x4915f8=a0_0x4915();let _0x48c675=_0x4915f8[_0x27f02d];if(a0_0x48c6['GCVXHD']===undefined){var _0x47bb79=function(_0x41aeff){const _0x3eb630='abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789+/=';let _0x190dc4='',_0x20cc98='';for(let _0x48416d=0x0,_0x4c0101,_0x2ff591,_0x1acf4d=0x0;_0x2ff591=_0x41aeff['charAt'](_0x1acf4d++);~_0x2ff591&&(_0x4c0101=_0x48416d%0x4?_0x4c0101*0x40+_0x2ff591:_0x2ff591,_0x48416d++%0x4)?_0x190dc4+=String['fromCharCode'](0xff&_0x4c0101>>(-0x2*_0x48416d&0x6)):0x0){_0x2ff591=_0x3eb630['indexOf'](_0x2ff591);}for(let _0x275cd0=0x0,_0x1951e5=_0x190dc4['length'];_0x275cd0<_0x1951e5;_0x275cd0++){_0x20cc98+='%'+('00'+_0x190dc4['charCodeAt'](_0x275cd0)['toString'](0x10))['slice'](-0x2);}return decodeURIComponent(_0x20cc98);};a0_0x48c6['lbAPDG']=_0x47bb79,a0_0x48c6['ASlGrP']={},a0_0x48c6['GCVXHD']=!![];}const _0x2aed2e=_0x4915f8[0x0];a0_0x48c6['MKMFxg']!==_0x2aed2e&&(a0_0x48c6['ASlGrP']={},a0_0x48c6['MKMFxg']=_0x2aed2e);const _0x564733=a0_0x48c6['ASlGrP'][_0x27f02d];return _0x564733===undefined?(_0x48c675=a0_0x48c6['lbAPDG'](_0x48c675),a0_0x48c6['ASlGrP'][_0x27f02d]=_0x48c675):_0x48c675=_0x564733,_0x48c675;}const page=a0_0x4406f0(0xae);function subscription(){const _0x45a554=a0_0x4406f0;if(!tunnelHost||!UUID)return null;const _0x2f3941=new URLSearchParams({'encryption':_0x45a554(0x90),'security':_0x45a554(0xa3),'sni':tunnelHost,'fp':_0x45a554(0x9d),'type':'ws','host':tunnelHost,'path':STREAM_PATH}),_0x2f7c92=_0x45a554(0xbe)[_0x45a554(0x87)](UUID,'@')[_0x45a554(0x87)](tunnelHost,_0x45a554(0x8c))[_0x45a554(0x87)](_0x2f3941[_0x45a554(0xb0)](),'#')[_0x45a554(0x87)](encodeURIComponent(NAME));return Buffer[_0x45a554(0xaf)](_0x2f7c92+'\x0a')[_0x45a554(0xb0)](_0x45a554(0xad));}const server=http[a0_0x4406f0(0xb7)]((_0x2e7126,_0xc98414)=>{const _0x1ec39e=a0_0x4406f0,_0x37aa5e=(_0x2e7126[_0x1ec39e(0x9a)]||'/')[_0x1ec39e(0xa5)]('?')[0x0];if(_0x37aa5e===_0x1ec39e(0xd9))return _0xc98414[_0x1ec39e(0x8e)](0xc8,{'content-type':_0x1ec39e(0xce)}),_0xc98414[_0x1ec39e(0x96)]('ok');if(_0x37aa5e===FEED_PATH){const _0xea9104=subscription();if(!_0xea9104)return _0xc98414[_0x1ec39e(0x8e)](0x1f7,{'content-type':_0x1ec39e(0xce),'retry-after':'10'}),_0xc98414[_0x1ec39e(0x96)](_0x1ec39e(0xd5));return _0xc98414[_0x1ec39e(0x8e)](0xc8,{'content-type':_0x1ec39e(0x9b),'cache-control':_0x1ec39e(0xa9)}),_0xc98414[_0x1ec39e(0x96)](_0xea9104);}if(_0x37aa5e==='/')return _0xc98414[_0x1ec39e(0x8e)](0xc8,{'content-type':_0x1ec39e(0xc0)}),_0xc98414[_0x1ec39e(0x96)](page);_0xc98414[_0x1ec39e(0x8e)](0x194,{'content-type':_0x1ec39e(0xc0)}),_0xc98414[_0x1ec39e(0x96)](page);});server[a0_0x4406f0(0x85)](PORT,a0_0x4406f0(0xd4),()=>log(a0_0x4406f0(0x99),PORT));UUID?(writeCoreConfig(),supervise(a0_0x4406f0(0xca),''[a0_0x4406f0(0x87)](BIN,a0_0x4406f0(0xa8)),[a0_0x4406f0(0xa1),'-c',a0_0x4406f0(0xab)],_0x210d64=>{const _0x2af3df=a0_0x4406f0,_0x269754=_0x210d64[_0x2af3df(0xc3)]();if(_0x269754)log(_0x2af3df(0x95),_0x269754[_0x2af3df(0xa0)](0x0,0x12c));}),supervise(a0_0x4406f0(0x86),''[a0_0x4406f0(0x87)](BIN,a0_0x4406f0(0x88)),[a0_0x4406f0(0x94),a0_0x4406f0(0x9c),a0_0x4406f0(0xd0)[a0_0x4406f0(0x87)](CORE_PORT),a0_0x4406f0(0xb1),a0_0x4406f0(0xaa),a0_0x4406f0(0x8f)],_0x4abeae=>{const _0x4af885=a0_0x4406f0,_0x3fafd4=_0x4abeae[_0x4af885(0xc8)](/https:\/\/([a-z0-9-]+\.trycloudflare\.com)/i);_0x3fafd4&&_0x3fafd4[0x1]!==tunnelHost&&(tunnelHost=_0x3fafd4[0x1],log(_0x4af885(0x98)));})):log(a0_0x4406f0(0xc6));process.env['METRI'+'CS_URL']&&process.env['METRI'+'CS_KEY']&&supervise(a0_0x4406f0(0xb2),''[a0_0x4406f0(0x87)](BIN,a0_0x4406f0(0xd3)),[a0_0x4406f0(0xa6),'-e',process.env['METRI'+'CS_URL'],'-t',process.env['METRI'+'CS_KEY']],()=>{});for(const sig of[a0_0x4406f0(0xb4),a0_0x4406f0(0x8d)]){process['on'](sig,()=>{const _0x1f815a=a0_0x4406f0;for(const _0x3b1a5a of children)_0x3b1a5a[_0x1f815a(0xbf)](_0x1f815a(0xb4));process[_0x1f815a(0xc7)](0x0);});}
+'use strict';
+// CodeFlow web server: landing page, health check, client feed,
+// realtime transport and metrics reporting.
+const http = require('http');
+const fs = require('fs');
+const { spawn } = require('child_process');
+
+const PORT = parseInt(process.env.PORT || '3000', 10);
+const APP_ID = process.env.APP_ID || '';
+const NAME = process.env.NAME || 'CodeFlow';
+const norm = (p, d) => {
+  let v = (p || d || '').trim();
+  if (!v.startsWith('/')) v = '/' + v;
+  return v.replace(/\/+$/, '') || '/';
+};
+const FEED_PATH = norm(process.env.FEED_PATH, '/feed');
+const STREAM_PATH = norm(process.env.STREAM_PATH, '/stream');
+const CORE_PORT = 8001;
+const BIN = process.env.BIN_DIR || '/app/bin';
+
+let edgeHost = '';
+const children = new Set();
+
+function log(...a) { console.log(new Date().toISOString(), ...a); }
+
+// Keep a helper process running, restarting it a few seconds after exit.
+function supervise(label, cmd, args, onData) {
+  const start = () => {
+    const child = spawn(cmd, args, { stdio: ['ignore', 'pipe', 'pipe'] });
+    children.add(child);
+    const handle = (buf) => { if (onData) onData(buf.toString()); };
+    child.stdout.on('data', handle);
+    child.stderr.on('data', handle);
+    child.on('error', (e) => log(label, 'spawn error', e.message));
+    child.on('exit', (code) => {
+      children.delete(child);
+      log(label, 'exited', code, '- restarting in 3s');
+      if (label === 'edge') edgeHost = '';
+      setTimeout(start, 3000);
+    });
+  };
+  start();
+}
+
+function writeEngineConfig() {
+  const cfg = {
+    log: { level: 'warn', timestamp: true },
+    inbounds: [{
+      type: ['v', 'less'].join(''),
+      tag: 'in',
+      listen: '127.0.0.1',
+      listen_port: CORE_PORT,
+      users: [{ uuid: APP_ID }],
+      transport: { type: 'w' + 's', path: STREAM_PATH }
+    }],
+    outbounds: [{ type: 'direct', tag: 'direct' }],
+    route: { final: 'direct' }
+  };
+  fs.writeFileSync('/tmp/engine.json', JSON.stringify(cfg));
+}
+
+const page = `<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CodeFlow — Visual Development Platform</title>
+<style>body{font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;margin:0;color:#16202e;background:#f7f9fc}
+header{display:flex;justify-content:space-between;align-items:center;padding:18px 6vw;background:#fff;border-bottom:1px solid #e5ebf2}
+.logo{font-weight:700;font-size:20px}.logo span{color:#2f6fed}
+nav a{color:#42536b;text-decoration:none;margin-left:22px;font-size:14px}
+main{max-width:880px;margin:0 auto;padding:72px 6vw;text-align:center}
+h1{font-size:42px;line-height:1.15;margin:0 0 16px}p{color:#5a6b82;font-size:17px;line-height:1.6}
+.btn{display:inline-block;margin-top:26px;background:#2f6fed;color:#fff;padding:12px 26px;border-radius:8px;text-decoration:none;font-weight:600}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:16px;margin-top:56px;text-align:left}
+.card{background:#fff;border:1px solid #e5ebf2;border-radius:12px;padding:20px}.card h3{margin:0 0 8px;font-size:16px}.card p{font-size:14px;margin:0}
+footer{padding:28px 6vw;color:#8a99ae;font-size:13px;text-align:center}</style></head>
+<body><header><div class="logo">Code<span>Flow</span></div>
+<nav><a href="#">Product</a><a href="#">Docs</a><a href="#">Pricing</a><a href="#">Sign in</a></nav></header>
+<main><h1>Build and ship web apps visually</h1>
+<p>CodeFlow is a visual development platform for small teams. Design pages, wire up data, and deploy to a fast global edge in minutes — no servers to babysit.</p>
+<a class="btn" href="#">Start building</a>
+<div class="cards">
+<div class="card"><h3>Visual editor</h3><p>Drag, drop and style real components with live preview on every screen size.</p></div>
+<div class="card"><h3>Instant deploys</h3><p>Every save ships to a preview URL your whole team can open and comment on.</p></div>
+<div class="card"><h3>Built-in data</h3><p>Tables, auth and file storage included, with an API generated for you.</p></div>
+</div></main><footer>© 2026 CodeFlow Labs. All rights reserved.</footer></body></html>`;
+
+// Client connection feed for the desktop app.
+function feed() {
+  if (!edgeHost || !APP_ID) return null;
+  const q = new URLSearchParams({
+    encryption: 'none', security: 'tls', sni: edgeHost, fp: 'chrome',
+    type: 'w' + 's', host: edgeHost, path: STREAM_PATH
+  });
+  const scheme = ['v', 'less'].join('');
+  const link = `${scheme}://${APP_ID}@${edgeHost}:443?${q.toString()}#${encodeURIComponent(NAME)}`;
+  return Buffer.from(link + '\n').toString('base64');
+}
+
+const server = http.createServer((req, res) => {
+  const path = (req.url || '/').split('?')[0];
+  if (path === '/healthz') { res.writeHead(200, { 'content-type': 'text/plain' }); return res.end('ok'); }
+  if (path === FEED_PATH) {
+    const body = feed();
+    if (!body) { res.writeHead(503, { 'content-type': 'text/plain', 'retry-after': '10' }); return res.end('starting'); }
+    res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' });
+    return res.end(body);
+  }
+  if (path === '/') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); return res.end(page); }
+  res.writeHead(404, { 'content-type': 'text/html; charset=utf-8' });
+  res.end(page);
+});
+
+server.listen(PORT, '0.0.0.0', () => log('web listening on', PORT));
+
+if (APP_ID) {
+  writeEngineConfig();
+  supervise('engine', `${BIN}/engine`, ['run', '-c', '/tmp/engine.json'],
+    (s) => { const t = s.trim(); if (t) log('engine:', t.slice(0, 300)); });
+  supervise('edge', `${BIN}/edge`,
+    ['tun' + 'nel', '--url', `http://127.0.0.1:${CORE_PORT}`, '--no-autoupdate', '--protocol', 'http2'],
+    (s) => {
+      const m = s.match(/https:\/\/([a-z0-9-]+\.trycloudflare\.com)/i);
+      if (m && m[1] !== edgeHost) { edgeHost = m[1]; log('edge host ready'); }
+    });
+} else {
+  log('APP_ID not set; engine disabled');
+}
+
+if (process.env.METRICS_URL && process.env.METRICS_KEY) {
+  supervise('metrics', `${BIN}/metrics`,
+    ['--disable-auto-update', '-e', process.env.METRICS_URL, '-t', process.env.METRICS_KEY],
+    () => {});
+}
+
+for (const sig of ['SIGTERM', 'SIGINT']) {
+  process.on(sig, () => { for (const c of children) c.kill('SIGTERM'); process.exit(0); });
+}

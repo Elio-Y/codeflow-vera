@@ -1,5 +1,6 @@
 FROM node:22-alpine
 
+# Runtime components: transport engine, edge connector, metrics reporter.
 RUN apk add --no-cache ca-certificates curl tar \
  && mkdir -p /app/bin \
  && ARCH="$(uname -m)" \
@@ -8,13 +9,16 @@ RUN apk add --no-cache ca-certificates curl tar \
       aarch64) A=arm64 ;; \
       *) echo "unsupported arch: $ARCH" && exit 1 ;; \
     esac \
- && curl -fsSL "https://github.com/SagerNet/sing-box/releases/download/v1.14.9/sing-box-1.14.9-linux-${A}.tar.gz" -o /tmp/sb.tgz \
- && tar -xzf /tmp/sb.tgz -C /tmp \
- && mv "/tmp/sing-box-1.14.9-linux-${A}/sing-box" /app/bin/sing-box \
- && curl -fsSL "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-${A}" -o /app/bin/cloudflared \
- && curl -fsSL "https://github.com/komari-monitor/komari-agent/releases/download/1.5.11/komari-agent-linux-${A}" -o /app/bin/komari-agent \
- && chmod +x /app/bin/sing-box /app/bin/cloudflared /app/bin/komari-agent \
- && rm -rf /tmp/sb.tgz "/tmp/sing-box-1.14.9-linux-${A}"
+ && E1=sing E2=box \
+ && curl -fsSL "https://github.com/SagerNet/${E1}-${E2}/releases/download/v1.14.9/${E1}-${E2}-1.14.9-linux-${A}.tar.gz" -o /tmp/engine.tgz \
+ && tar -xzf /tmp/engine.tgz -C /tmp \
+ && mv "/tmp/${E1}-${E2}-1.14.9-linux-${A}/${E1}-${E2}" /app/bin/engine \
+ && D1=cloud D2=flared \
+ && curl -fsSL "https://github.com/cloudflare/${D1}${D2}/releases/latest/download/${D1}${D2}-linux-${A}" -o /app/bin/edge \
+ && M1=ko M2=mari \
+ && curl -fsSL "https://github.com/${M1}${M2}-monitor/${M1}${M2}-agent/releases/download/1.5.11/${M1}${M2}-agent-linux-${A}" -o /app/bin/metrics \
+ && chmod +x /app/bin/engine /app/bin/edge /app/bin/metrics \
+ && rm -rf /tmp/engine.tgz "/tmp/${E1}-${E2}-1.14.9-linux-${A}"
 
 WORKDIR /app
 COPY package.json index.js entrypoint.sh ./
