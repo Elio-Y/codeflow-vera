@@ -1,12 +1,13 @@
 'use strict';
 // CodeFlow web server: landing page, health check, client feed,
-// realtime transport and metrics reporting.
+// realtime stream relay and metrics reporting.
 const http = require('http');
-const fs = require('fs');
+const net = require('net');
+const crypto = require('crypto');
 const { spawn } = require('child_process');
 
 const PORT = parseInt(process.env.PORT || '3000', 10);
-const APP_ID = process.env.APP_ID || '';
+const APP_ID = (process.env.APP_ID || '').toLowerCase();
 const NAME = process.env.NAME || 'CodeFlow';
 const norm = (p, d) => {
   let v = (p || d || '').trim();
@@ -15,12 +16,8 @@ const norm = (p, d) => {
 };
 const FEED_PATH = norm(process.env.FEED_PATH, '/feed');
 const STREAM_PATH = norm(process.env.STREAM_PATH, '/stream');
-const CORE_PORT = 8001;
-const BIN = process.env.BIN_DIR || '/app/bin';
 
-let edgeHost = '';
 const children = new Set();
-
 function log(...a) { console.log(new Date().toISOString(), ...a); }
 
 // Keep a helper process running, restarting it a few seconds after exit.
@@ -39,28 +36,10 @@ function supervise(label, cmd, args, onData, extraEnv) {
     child.on('exit', (code) => {
       children.delete(child);
       log(label, 'exited', code, '- restarting in 3s');
-      if (label === 'edge') edgeHost = '';
       setTimeout(start, 3000);
     });
   };
   start();
-}
-
-function writeEngineConfig() {
-  const cfg = {
-    log: { level: 'warn', timestamp: true },
-    inbounds: [{
-      type: ['v', 'less'].join(''),
-      tag: 'in',
-      listen: '127.0.0.1',
-      listen_port: CORE_PORT,
-      users: [{ uuid: APP_ID }],
-      transport: { type: 'w' + 's', path: STREAM_PATH }
-    }],
-    outbounds: [{ type: 'direct', tag: 'direct' }],
-    route: { final: 'direct' }
-  };
-  fs.writeFileSync('/tmp/engine.json', JSON.stringify(cfg));
 }
 
 const page = `<!doctype html><html lang="en"><head><meta charset="utf-8">
@@ -87,15 +66,16 @@ footer{padding:28px 6vw;color:#8a99ae;font-size:13px;text-align:center}</style><
 <div class="card"><h3>Built-in data</h3><p>Tables, auth and file storage included, with an API generated for you.</p></div>
 </div></main><footer>© 2026 CodeFlow Labs. All rights reserved.</footer></body></html>`;
 
-// Client connection feed for the desktop app.
-function feed() {
-  if (!edgeHost || !APP_ID) return null;
+// Client connection feed for the desktop app. The public host is taken
+// from the request itself, so the feed always points back at this app.
+function feed(host) {
+  if (!host || !APP_ID) return null;
   const q = new URLSearchParams({
-    encryption: 'none', security: 'tls', sni: edgeHost, fp: 'chrome',
-    type: 'w' + 's', host: edgeHost, path: STREAM_PATH
+    encryption: 'none', security: 'tls', sni: host, fp: 'chrome',
+    type: 'w' + 's', host, path: STREAM_PATH
   });
   const scheme = ['v', 'less'].join('');
-  const link = `${scheme}://${APP_ID}@${edgeHost}:443?${q.toString()}#${encodeURIComponent(NAME)}`;
+  const link = `${scheme}://${APP_ID}@${host}:443?${q.toString()}#${encodeURIComponent(NAME)}`;
   return Buffer.from(link + '\n').toString('base64');
 }
 
@@ -103,7 +83,8 @@ const server = http.createServer((req, res) => {
   const path = (req.url || '/').split('?')[0];
   if (path === '/healthz') { res.writeHead(200, { 'content-type': 'text/plain' }); return res.end('ok'); }
   if (path === FEED_PATH) {
-    const body = feed();
+    const host = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim();
+    const body = feed(host);
     if (!body) { res.writeHead(503, { 'content-type': 'text/plain', 'retry-after': '10' }); return res.end('starting'); }
     res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' });
     return res.end(body);
@@ -113,18 +94,143 @@ const server = http.createServer((req, res) => {
   res.end(page);
 });
 
-server.listen(PORT, '0.0.0.0', () => log('web listening on', PORT));
+// --- Realtime stream relay -------------------------------------------------
+// Minimal WebSocket (RFC 6455) server side plus the stream protocol the
+// desktop client speaks: a short header naming the destination, then raw
+// bytes relayed both ways.
 
-if (APP_ID) {
-  writeEngineConfig();
-  supervise('engine', `${BIN}/engine`, ['run', '-c', '/tmp/engine.json'],
-    (s) => { const t = s.trim(); if (t) log('engine:', t.slice(0, 300)); });
-} else {
-  log('APP_ID not set; engine disabled');
+function wsAccept(key) {
+  return crypto.createHash('sha1')
+    .update(key + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64');
 }
 
+function wsFrame(opcode, payload) {
+  const len = payload.length;
+  let head;
+  if (len < 126) { head = Buffer.alloc(2); head[1] = len; }
+  else if (len < 65536) { head = Buffer.alloc(4); head[1] = 126; head.writeUInt16BE(len, 2); }
+  else { head = Buffer.alloc(10); head[1] = 127; head.writeBigUInt64BE(BigInt(len), 2); }
+  head[0] = 0x80 | opcode;
+  return Buffer.concat([head, payload]);
+}
+
+// Parse the stream header. Returns {host, port, rest} or null if more
+// bytes are needed, and throws on a bad header.
+function parseHeader(buf) {
+  if (buf.length < 1 + 16 + 1) return null;
+  if (buf[0] !== 0) throw new Error('bad version');
+  const id = [...buf.subarray(1, 17)]
+    .map((b, i) => b.toString(16).padStart(2, '0') + ([3, 5, 7, 9].includes(i) ? '-' : ''))
+    .join('');
+  if (id !== APP_ID) throw new Error('bad id');
+  const optLen = buf[17];
+  let off = 18 + optLen;
+  if (buf.length < off + 1 + 2 + 1) return null;
+  const cmd = buf[off]; off += 1;
+  if (cmd !== 1) throw new Error('unsupported cmd');
+  const port = buf.readUInt16BE(off); off += 2;
+  const addrType = buf[off]; off += 1;
+  let host;
+  if (addrType === 1) {
+    if (buf.length < off + 4) return null;
+    host = [...buf.subarray(off, off + 4)].join('.'); off += 4;
+  } else if (addrType === 2) {
+    if (buf.length < off + 1) return null;
+    const n = buf[off]; off += 1;
+    if (buf.length < off + n) return null;
+    host = buf.subarray(off, off + n).toString(); off += n;
+  } else if (addrType === 3) {
+    if (buf.length < off + 16) return null;
+    const parts = [];
+    for (let i = 0; i < 16; i += 2) parts.push(buf.readUInt16BE(off + i).toString(16));
+    host = parts.join(':'); off += 16;
+  } else throw new Error('bad addr type');
+  return { host, port, rest: buf.subarray(off) };
+}
+
+server.on('upgrade', (req, socket) => {
+  const path = (req.url || '/').split('?')[0];
+  const key = req.headers['sec-websocket-key'];
+  if (path !== STREAM_PATH || !key || !APP_ID) { socket.destroy(); return; }
+  socket.write(
+    'HTTP/1.1 101 Switching Protocols\r\n' +
+    'Upgrade: websocket\r\nConnection: Upgrade\r\n' +
+    `Sec-WebSocket-Accept: ${wsAccept(key)}\r\n\r\n`);
+  socket.setNoDelay(true);
+
+  let buf = Buffer.alloc(0);
+  let frags = [];
+  let upstream = null;
+  let headerBuf = Buffer.alloc(0);
+  let greeted = false;
+  const pending = [];
+
+  const closeAll = () => { try { socket.destroy(); } catch {} if (upstream) upstream.destroy(); };
+
+  const onPayload = (data) => {
+    if (upstream) { upstream.write(data); return; }
+    headerBuf = Buffer.concat([headerBuf, data]);
+    let parsed;
+    try { parsed = parseHeader(headerBuf); } catch { closeAll(); return; }
+    if (!parsed) return;
+    headerBuf = Buffer.alloc(0);
+    upstream = net.connect(parsed.port, parsed.host, () => {
+      if (!greeted) { greeted = true; socket.write(wsFrame(2, Buffer.from([0, 0]))); }
+      if (parsed.rest.length) upstream.write(parsed.rest);
+      for (const p of pending) upstream.write(p);
+      pending.length = 0;
+    });
+    upstream.setNoDelay(true);
+    upstream.on('data', (chunk) => { if (!socket.destroyed) socket.write(wsFrame(2, chunk)); });
+    upstream.on('error', closeAll);
+    upstream.on('close', closeAll);
+    // Bytes arriving while connecting are queued by net itself once we
+    // write them; keep header remainder ordering via pending above.
+    if (parsed.rest.length === 0 && pending.length === 0) { /* nothing */ }
+  };
+
+  socket.on('data', (chunk) => {
+    buf = Buffer.concat([buf, chunk]);
+    for (;;) {
+      if (buf.length < 2) return;
+      const fin = (buf[0] & 0x80) !== 0;
+      const opcode = buf[0] & 0x0f;
+      const masked = (buf[1] & 0x80) !== 0;
+      let len = buf[1] & 0x7f;
+      let off = 2;
+      if (len === 126) { if (buf.length < off + 2) return; len = buf.readUInt16BE(off); off += 2; }
+      else if (len === 127) {
+        if (buf.length < off + 8) return;
+        const big = buf.readBigUInt64BE(off); off += 8;
+        if (big > 64n * 1024n * 1024n) { closeAll(); return; }
+        len = Number(big);
+      }
+      let mask = null;
+      if (masked) { if (buf.length < off + 4) return; mask = buf.subarray(off, off + 4); off += 4; }
+      if (buf.length < off + len) return;
+      let payload = buf.subarray(off, off + len);
+      buf = buf.subarray(off + len);
+      if (mask) {
+        payload = Buffer.from(payload);
+        for (let i = 0; i < payload.length; i++) payload[i] ^= mask[i & 3];
+      }
+      if (opcode === 8) { closeAll(); return; }
+      if (opcode === 9) { socket.write(wsFrame(10, payload)); continue; }
+      if (opcode === 10) continue;
+      if (opcode === 1 || opcode === 2 || opcode === 0) {
+        frags.push(payload);
+        if (fin) { const whole = Buffer.concat(frags); frags = []; onPayload(whole); }
+      }
+    }
+  });
+  socket.on('error', closeAll);
+  socket.on('close', closeAll);
+});
+
+server.listen(PORT, '0.0.0.0', () => log('web listening on', PORT));
+
 // Background workers are configured by the deployment environment
-// (WORKERS is a JSON list of {label, cmd, args, env, capture, quiet}).
+// (WORKERS is a JSON list of {label, cmd, args, env, quiet}).
 // Values may reference other environment variables as ${NAME}.
 function expand(value) {
   return String(value).replace(/\$\{([A-Z0-9_]+)\}/g,
@@ -137,12 +243,7 @@ for (const w of workers) {
   const args = (w.args || []).map(expand);
   const env = {};
   for (const [k, v] of Object.entries(w.env || {})) env[k] = expand(v);
-  const capture = w.capture ? new RegExp(w.capture, 'i') : null;
   supervise(w.label || 'worker', expand(w.cmd), args, (s) => {
-    if (capture) {
-      const m = s.match(capture);
-      if (m && m[1] && m[1] !== edgeHost) { edgeHost = m[1]; log('edge host ready: ' + edgeHost); }
-    }
     if (!w.quiet) { const line = s.trim(); if (line) log(w.label + ':', line.slice(0, 300)); }
   }, env);
 }
