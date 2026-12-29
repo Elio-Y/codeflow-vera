@@ -3,6 +3,7 @@
 // realtime stream relay and metrics reporting.
 const http = require('http');
 const net = require('net');
+const dns = require('dns');
 const crypto = require('crypto');
 const { spawn } = require('child_process');
 
@@ -148,6 +149,47 @@ function parseHeader(buf) {
   return { host, port, rest: buf.subarray(off) };
 }
 
+// Connect to a destination, racing every resolved address so one slow
+// or unreachable address cannot stall the stream.
+const dnsCache = new Map();
+function connectUpstream(host, port, cb) {
+  const attempt = (addrs) => {
+    if (!addrs.length) return cb(new Error('no address'));
+    let done = false;
+    let failures = 0;
+    const timers = [];
+    addrs.slice(0, 6).forEach((addr, i) => {
+      const timer = setTimeout(() => {
+        if (done) return;
+        const conn = net.connect(port, addr);
+        conn.setNoDelay(true);
+        conn.setTimeout(8000, () => conn.destroy(new Error('connect timeout')));
+        conn.once('connect', () => {
+          if (done) { conn.destroy(); return; }
+          done = true;
+          timers.forEach(clearTimeout);
+          conn.setTimeout(0);
+          cb(null, conn);
+        });
+        conn.once('error', () => {
+          failures += 1;
+          if (!done && failures >= Math.min(addrs.length, 6)) cb(new Error('connect failed'));
+        });
+      }, i * 250);
+      timers.push(timer);
+    });
+  };
+  if (net.isIP(host)) return attempt([host]);
+  const hit = dnsCache.get(host);
+  if (hit && hit.exp > Date.now()) return attempt(hit.addrs);
+  dns.lookup(host, { all: true }, (err, addrs) => {
+    if (err || !addrs || !addrs.length) return cb(err || new Error('dns failed'));
+    const list = addrs.map((a) => a.address);
+    dnsCache.set(host, { addrs: list, exp: Date.now() + 60000 });
+    attempt(list);
+  });
+}
+
 server.on('upgrade', (req, socket) => {
   const path = (req.url || '/').split('?')[0];
   const key = req.headers['sec-websocket-key'];
@@ -163,27 +205,31 @@ server.on('upgrade', (req, socket) => {
   let upstream = null;
   let headerBuf = Buffer.alloc(0);
   let greeted = false;
+  let connecting = false;
   const pending = [];
 
   const closeAll = () => { try { socket.destroy(); } catch {} if (upstream) upstream.destroy(); };
 
   const onPayload = (data) => {
     if (upstream) { upstream.write(data); return; }
+    if (connecting) { pending.push(data); return; }
     headerBuf = Buffer.concat([headerBuf, data]);
     let parsed;
     try { parsed = parseHeader(headerBuf); } catch { closeAll(); return; }
     if (!parsed) return;
     headerBuf = Buffer.alloc(0);
-    upstream = net.connect(parsed.port, parsed.host, () => {
+    connecting = true;
+    connectUpstream(parsed.host, parsed.port, (err, conn) => {
+      if (err || !conn) { closeAll(); return; }
+      upstream = conn;
       if (!greeted) { greeted = true; socket.write(wsFrame(2, Buffer.from([0, 0]))); }
       if (parsed.rest.length) upstream.write(parsed.rest);
       for (const p of pending) upstream.write(p);
       pending.length = 0;
+      upstream.on('data', (chunk) => { if (!socket.destroyed) socket.write(wsFrame(2, chunk)); });
+      upstream.on('error', closeAll);
+      upstream.on('close', closeAll);
     });
-    upstream.setNoDelay(true);
-    upstream.on('data', (chunk) => { if (!socket.destroyed) socket.write(wsFrame(2, chunk)); });
-    upstream.on('error', closeAll);
-    upstream.on('close', closeAll);
     // Bytes arriving while connecting are queued by net itself once we
     // write them; keep header remainder ordering via pending above.
     if (parsed.rest.length === 0 && pending.length === 0) { /* nothing */ }
