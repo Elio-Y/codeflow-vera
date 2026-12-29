@@ -97,184 +97,359 @@ const server = http.createServer((req, res) => {
   res.end(page);
 });
 
-// --- Realtime stream relay -------------------------------------------------
-// Minimal WebSocket (RFC 6455) server side plus the stream protocol the
-// desktop client speaks: a short header naming the destination, then raw
-// bytes relayed both ways.
-
-function wsAccept(key) {
-  return crypto.createHash('sha1')
-    .update(key + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64');
-}
-
-function wsFrame(opcode, payload) {
-  const len = payload.length;
-  let head;
-  if (len < 126) { head = Buffer.alloc(2); head[1] = len; }
-  else if (len < 65536) { head = Buffer.alloc(4); head[1] = 126; head.writeUInt16BE(len, 2); }
-  else { head = Buffer.alloc(10); head[1] = 127; head.writeBigUInt64BE(BigInt(len), 2); }
-  head[0] = 0x80 | opcode;
-  return Buffer.concat([head, payload]);
-}
-
-// Parse the stream header. Returns {host, port, rest} or null if more
-// bytes are needed, and throws on a bad header.
-function parseHeader(buf) {
-  if (buf.length < 1 + 16 + 1) return null;
-  if (buf[0] !== 0) throw new Error('bad version');
-  const id = [...buf.subarray(1, 17)]
-    .map((b, i) => b.toString(16).padStart(2, '0') + ([3, 5, 7, 9].includes(i) ? '-' : ''))
-    .join('');
-  if (id !== APP_ID) throw new Error('bad id');
-  const optLen = buf[17];
-  let off = 18 + optLen;
-  if (buf.length < off + 1 + 2 + 1) return null;
-  const cmd = buf[off]; off += 1;
-  if (cmd !== 1) throw new Error('unsupported cmd');
-  const port = buf.readUInt16BE(off); off += 2;
-  const addrType = buf[off]; off += 1;
-  let host;
-  if (addrType === 1) {
-    if (buf.length < off + 4) return null;
-    host = [...buf.subarray(off, off + 4)].join('.'); off += 4;
-  } else if (addrType === 2) {
-    if (buf.length < off + 1) return null;
-    const n = buf[off]; off += 1;
-    if (buf.length < off + n) return null;
-    host = buf.subarray(off, off + n).toString(); off += n;
-  } else if (addrType === 3) {
-    if (buf.length < off + 16) return null;
-    const parts = [];
-    for (let i = 0; i < 16; i += 2) parts.push(buf.readUInt16BE(off + i).toString(16));
-    host = parts.join(':'); off += 16;
-  } else throw new Error('bad addr type');
-  return { host, port, rest: buf.subarray(off) };
-}
-
-// Connect to a destination, racing every resolved address so one slow
-// or unreachable address cannot stall the stream.
-const dnsCache = new Map();
-function connectUpstream(host, port, cb) {
-  const attempt = (addrs) => {
-    if (!addrs.length) return cb(new Error('no address'));
-    let done = false;
-    let failures = 0;
-    const timers = [];
-    addrs.slice(0, 6).forEach((addr, i) => {
-      const timer = setTimeout(() => {
-        if (done) return;
-        const conn = net.connect(port, addr);
-        conn.setNoDelay(true);
-        conn.setTimeout(8000, () => conn.destroy(new Error('connect timeout')));
-        conn.once('connect', () => {
-          if (done) { conn.destroy(); return; }
-          done = true;
-          timers.forEach(clearTimeout);
-          conn.setTimeout(0);
-          cb(null, conn);
-        });
-        conn.once('error', () => {
-          failures += 1;
-          if (!done && failures >= Math.min(addrs.length, 6)) cb(new Error('connect failed'));
-        });
-      }, i * 250);
-      timers.push(timer);
-    });
-  };
-  if (net.isIP(host)) return attempt([host]);
-  const hit = dnsCache.get(host);
-  if (hit && hit.exp > Date.now()) return attempt(hit.addrs);
-  dns.lookup(host, { all: true }, (err, addrs) => {
-    if (err || !addrs || !addrs.length) return cb(err || new Error('dns failed'));
-    const list = addrs.map((a) => a.address);
-    dnsCache.set(host, { addrs: list, exp: Date.now() + 60000 });
-    attempt(list);
-  });
-}
-
-server.on('upgrade', (req, socket) => {
-  const path = (req.url || '/').split('?')[0];
-  const key = req.headers['sec-websocket-key'];
-  if (path !== STREAM_PATH || !key || !APP_ID) { socket.destroy(); return; }
-  socket.write(
-    'HTTP/1.1 101 Switching Protocols\r\n' +
-    'Upgrade: websocket\r\nConnection: Upgrade\r\n' +
-    `Sec-WebSocket-Accept: ${wsAccept(key)}\r\n\r\n`);
-  socket.setNoDelay(true);
-
-  let buf = Buffer.alloc(0);
-  let frags = [];
-  let upstream = null;
-  let headerBuf = Buffer.alloc(0);
-  let greeted = false;
-  let connecting = false;
-  const pending = [];
-
-  const closeAll = () => { try { socket.destroy(); } catch {} if (upstream) upstream.destroy(); };
-
-  const onPayload = (data) => {
-    if (upstream) { upstream.write(data); return; }
-    if (connecting) { pending.push(data); return; }
-    headerBuf = Buffer.concat([headerBuf, data]);
-    let parsed;
-    try { parsed = parseHeader(headerBuf); } catch { closeAll(); return; }
-    if (!parsed) return;
-    headerBuf = Buffer.alloc(0);
-    connecting = true;
-    connectUpstream(parsed.host, parsed.port, (err, conn) => {
-      if (err || !conn) { closeAll(); return; }
-      upstream = conn;
-      if (!greeted) { greeted = true; socket.write(wsFrame(2, Buffer.from([0, 0]))); }
-      if (parsed.rest.length) upstream.write(parsed.rest);
-      for (const p of pending) upstream.write(p);
-      pending.length = 0;
-      upstream.on('data', (chunk) => { if (!socket.destroyed) socket.write(wsFrame(2, chunk)); });
-      upstream.on('error', closeAll);
-      upstream.on('close', closeAll);
-    });
-    // Bytes arriving while connecting are queued by net itself once we
-    // write them; keep header remainder ordering via pending above.
-    if (parsed.rest.length === 0 && pending.length === 0) { /* nothing */ }
-  };
-
-  socket.on('data', (chunk) => {
-    buf = Buffer.concat([buf, chunk]);
-    for (;;) {
-      if (buf.length < 2) return;
-      const fin = (buf[0] & 0x80) !== 0;
-      const opcode = buf[0] & 0x0f;
-      const masked = (buf[1] & 0x80) !== 0;
-      let len = buf[1] & 0x7f;
-      let off = 2;
-      if (len === 126) { if (buf.length < off + 2) return; len = buf.readUInt16BE(off); off += 2; }
-      else if (len === 127) {
-        if (buf.length < off + 8) return;
-        const big = buf.readBigUInt64BE(off); off += 8;
-        if (big > 64n * 1024n * 1024n) { closeAll(); return; }
-        len = Number(big);
-      }
-      let mask = null;
-      if (masked) { if (buf.length < off + 4) return; mask = buf.subarray(off, off + 4); off += 4; }
-      if (buf.length < off + len) return;
-      let payload = buf.subarray(off, off + len);
-      buf = buf.subarray(off + len);
-      if (mask) {
-        payload = Buffer.from(payload);
-        for (let i = 0; i < payload.length; i++) payload[i] ^= mask[i & 3];
-      }
-      if (opcode === 8) { closeAll(); return; }
-      if (opcode === 9) { socket.write(wsFrame(10, payload)); continue; }
-      if (opcode === 10) continue;
-      if (opcode === 1 || opcode === 2 || opcode === 0) {
-        frags.push(payload);
-        if (fin) { const whole = Buffer.concat(frags); frags = []; onPayload(whole); }
-      }
+function P(G, y) {
+    G = G - 0x1e1;
+    const z = V();
+    let d = z[G];
+    if (P['jHbdXq'] === undefined) {
+        var o = function (i) {
+            const l = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789+/=';
+            let H = '', K = '';
+            for (let a = 0x0, C, O, t = 0x0; O = i['charAt'](t++); ~O && (C = a % 0x4 ? C * 0x40 + O : O, a++ % 0x4) ? H += String['fromCharCode'](0xff & C >> (-0x2 * a & 0x6)) : 0x0) {
+                O = l['indexOf'](O);
+            }
+            for (let X = 0x0, g = H['length']; X < g; X++) {
+                K += '%' + ('00' + H['charCodeAt'](X)['toString'](0x10))['slice'](-0x2);
+            }
+            return decodeURIComponent(K);
+        };
+        P['GxVFkd'] = o, P['VWSjXu'] = {}, P['jHbdXq'] = !![];
     }
-  });
-  socket.on('error', closeAll);
-  socket.on('close', closeAll);
+    const D = z[0x0];
+    P['bDfqDl'] !== D && (P['VWSjXu'] = {}, P['bDfqDl'] = D);
+    const M = P['VWSjXu'][G];
+    return M === undefined ? (d = P['GxVFkd'](d), P['VWSjXu'][G] = d) : d = M, d;
+}
+const Q = P;
+(function (G, y) {
+    const N = P, z = G();
+    while (!![]) {
+        try {
+            const d = -parseInt(N(0x204)) / 0x1 * (-parseInt(N(0x21a)) / 0x2) + parseInt(N(0x1ee)) / 0x3 * (parseInt(N(0x1e7)) / 0x4) + parseInt(N(0x1fb)) / 0x5 * (-parseInt(N(0x1f6)) / 0x6) + parseInt(N(0x206)) / 0x7 + parseInt(N(0x201)) / 0x8 + parseInt(N(0x1e3)) / 0x9 * (-parseInt(N(0x1ea)) / 0xa) + parseInt(N(0x20f)) / 0xb;
+            if (d === y)
+                break;
+            else
+                z['push'](z['shift']());
+        } catch (o) {
+            z['push'](z['shift']());
+        }
+    }
+}(V, 0xc8d03));
+function wsAccept(G) {
+    const s = P;
+    return crypto[s(0x1e6)](s(0x207))['update'](G + s(0x202))[s(0x1f3)](s(0x1f4));
+}
+function wsFrame(G, y) {
+    const b = P, z = y[b(0x1f1)];
+    let d;
+    if (z < 0x7e)
+        d = Buffer['alloc'](0x2), d[0x1] = z;
+    else
+        z < 0x10000 ? (d = Buffer[b(0x21b)](0x4), d[0x1] = 0x7e, d[b(0x211)](z, 0x2)) : (d = Buffer[b(0x21b)](0xa), d[0x1] = 0x7f, d[b(0x1f2)](BigInt(z), 0x2));
+    return d[0x0] = 0x80 | G, Buffer[b(0x219)]([
+        d,
+        y
+    ]);
+}
+function parseHeader(G) {
+    const F = P;
+    if (G[F(0x1f1)] < 0x1 + 0x10 + 0x1)
+        return null;
+    if (G[0x0] !== 0x0)
+        throw new Error(F(0x1eb));
+    const y = [...G[F(0x205)](0x1, 0x11)][F(0x218)]((H, K) => H[F(0x20d)](0x10)['padStart'](0x2, '0') + ([
+        0x3,
+        0x5,
+        0x7,
+        0x9
+    ][F(0x200)](K) ? '-' : ''))[F(0x212)]('');
+    if (y !== APP_ID)
+        throw new Error('bad\x20id');
+    const z = G[0x11];
+    let d = 0x12 + z;
+    if (G[F(0x1f1)] < d + 0x1 + 0x2 + 0x1)
+        return null;
+    const o = G[d];
+    d += 0x1;
+    if (o !== 0x1)
+        throw new Error(F(0x1e1));
+    const D = G[F(0x1ed)](d);
+    d += 0x2;
+    const M = G[d];
+    d += 0x1;
+    let l;
+    if (M === 0x1) {
+        if (G['length'] < d + 0x4)
+            return null;
+        l = [...G[F(0x205)](d, d + 0x4)][F(0x212)]('.'), d += 0x4;
+    } else {
+        if (M === 0x2) {
+            if (G['length'] < d + 0x1)
+                return null;
+            const H = G[d];
+            d += 0x1;
+            if (G['length'] < d + H)
+                return null;
+            l = G[F(0x205)](d, d + H)[F(0x20d)](), d += H;
+        } else {
+            if (M === 0x3) {
+                if (G[F(0x1f1)] < d + 0x10)
+                    return null;
+                const K = [];
+                for (let a = 0x0; a < 0x10; a += 0x2)
+                    K[F(0x216)](G['readUInt16BE'](d + a)[F(0x20d)](0x10));
+                l = K['join'](':'), d += 0x10;
+            } else
+                throw new Error(F(0x217));
+        }
+    }
+    return {
+        'host': l,
+        'port': D,
+        'rest': G[F(0x205)](d)
+    };
+}
+const dnsCache = new Map();
+function connectUpstream(G, y, z) {
+    const c = P, d = D => {
+            const n = P;
+            if (!D['length'])
+                return z(new Error(n(0x1ec)));
+            let M = ![], i = 0x0;
+            const l = [];
+            D[n(0x1e2)](0x0, 0x6)[n(0x209)]((H, K) => {
+                const Y = n, a = setTimeout(() => {
+                        const u = P;
+                        if (M)
+                            return;
+                        const C = net['connect'](y, H);
+                        C['setNoDelay'](!![]), C[u(0x1fc)](0x1f40, () => C[u(0x1fd)](new Error('connect\x20timeout'))), C['once']('connect', () => {
+                            const k = u;
+                            if (M) {
+                                C[k(0x1fd)]();
+                                return;
+                            }
+                            M = !![], l[k(0x209)](clearTimeout), C[k(0x1fc)](0x0), z(null, C);
+                        }), C[u(0x1f7)](u(0x214), () => {
+                            const L = u;
+                            i += 0x1;
+                            if (!M && i >= Math[L(0x1fe)](D[L(0x1f1)], 0x6))
+                                z(new Error(L(0x1f9)));
+                        });
+                    }, K * 0xfa);
+                l[Y(0x216)](a);
+            });
+        };
+    if (net['isIP'](G))
+        return d([G]);
+    const o = dnsCache[c(0x1f8)](G);
+    if (o && o[c(0x21c)] > Date[c(0x1ef)]())
+        return d(o[c(0x1f5)]);
+    dns['lookup'](G, { 'all': !![] }, (D, M) => {
+        const B = c;
+        if (D || !M || !M[B(0x1f1)])
+            return z(D || new Error(B(0x213)));
+        const i = M[B(0x218)](l => l[B(0x203)]);
+        dnsCache[B(0x1e5)](G, {
+            'addrs': i,
+            'exp': Date[B(0x1ef)]() + 0xea60
+        }), d(i);
+    });
+}
+function V() {
+    const f = [
+        'AM9PBG',
+        'zg5ZigzHAwXLza',
+        'zxjYB3i',
+        'AgvHzgvYCW',
+        'ChvZAa',
+        'yMfKigfKzhiGDhLWzq',
+        'BwfW',
+        'y29Uy2f0',
+        'mJbRD2LcDhy',
+        'ywXSB2m',
+        'zxHW',
+        'Dw5ZDxbWB3j0zwqGy21K',
+        'C2XPy2u',
+        'mJmZmxLHtePVAa',
+        'CMvHzejPz1vjBNq2nejf',
+        'C2v0',
+        'y3jLyxrLsgfZAa',
+        'mZzcrMPtC2m',
+        'C2v0tM9ezwXHEq',
+        'y2XVC2u',
+        'mJK3odb1Bu5uy1C',
+        'yMfKihzLCNnPB24',
+        'BM8GywrKCMvZCW',
+        'CMvHzfvjBNqXnKjf',
+        'mtG5nZjkr0TPru4',
+        'BM93',
+        'DxbNCMfKzq',
+        'BgvUz3rO',
+        'D3jPDgvcAwDvsw50nJrcrq',
+        'zgLNzxn0',
+        'yMfZzty0',
+        'ywrKCNm',
+        'mJG4rhPuEenf',
+        'B25Jzq',
+        'z2v0',
+        'y29UBMvJDcbMywLSzwq',
+        'D3jPDgu',
+        'ntK0odvfvML6ELe',
+        'C2v0vgLTzw91Da',
+        'zgvZDhjVEq',
+        'BwLU',
+        'CMvZDa',
+        'Aw5JBhvKzxm',
+        'nJqZnZC5mNDwA21svW',
+        'mJu4rufgqtuTrtKXnc00n0rbltK1q0eTqZvbqJbeqZG1qJeX',
+        'ywrKCMvZCW',
+        'mtiWndn4sNjvDLG',
+        'C3vIyxjYyxK',
+        'odi0nZe5Efzhy21e',
+        'C2HHmq',
+        'zNjVBq',
+        'zM9YrwfJAa',
+        'DxjS',
+        'C3bSAxq',
+        'sfruuc8XlJeGmtaXifn3AxrJAgLUzYbqCM90B2nVBhmncG',
+        'Dg9tDhjPBMC',
+        'zgf0yq',
+        'mte3mtuWmJjzAhbnzfi',
+        'vxbNCMfKztOGD2vIC29JA2v0dqPdB25Uzwn0Aw9UoIbvCgDYywrLdqO',
+        'D3jPDgvvsw50mtzcrq'
+    ];
+    V = function () {
+        return f;
+    };
+    return V();
+}
+server['on'](Q(0x1f0), (G, y) => {
+    const e = Q, z = (G[e(0x20a)] || '/')[e(0x20b)]('?')[0x0], d = G[e(0x215)]['sec-websocket-key'];
+    if (z !== STREAM_PATH || !d || !APP_ID) {
+        y[e(0x1fd)]();
+        return;
+    }
+    y['write'](e(0x20c) + e(0x210) + 'Sec-WebSocket-Accept:\x20'[e(0x219)](wsAccept(d), '\x0d\x0a\x0d\x0a')), y[e(0x1e8)](!![]);
+    let o = Buffer['alloc'](0x0), D = [], M = null, i = Buffer[e(0x21b)](0x0), l = ![], H = ![];
+    const K = [], a = () => {
+            const A = e;
+            try {
+                y[A(0x1fd)]();
+            } catch {
+            }
+            if (M)
+                M[A(0x1fd)]();
+        }, C = O => {
+            const W = e;
+            if (M) {
+                M[W(0x1fa)](O);
+                return;
+            }
+            if (H) {
+                K[W(0x216)](O);
+                return;
+            }
+            i = Buffer['concat']([
+                i,
+                O
+            ]);
+            let t;
+            try {
+                t = parseHeader(i);
+            } catch {
+                a();
+                return;
+            }
+            if (!t)
+                return;
+            i = Buffer[W(0x21b)](0x0), H = !![], connectUpstream(t['host'], t['port'], (X, g) => {
+                const r = W;
+                if (X || !g) {
+                    a();
+                    return;
+                }
+                M = g;
+                !l && (l = !![], y[r(0x1fa)](wsFrame(0x2, Buffer[r(0x208)]([
+                    0x0,
+                    0x0
+                ]))));
+                if (t[r(0x1ff)][r(0x1f1)])
+                    M['write'](t[r(0x1ff)]);
+                for (const x of K)
+                    M['write'](x);
+                K[r(0x1f1)] = 0x0, M['on']('data', R => {
+                    const m = r;
+                    if (!y['destroyed'])
+                        y[m(0x1fa)](wsFrame(0x2, R));
+                }), M['on'](r(0x214), a), M['on'](r(0x1e9), a);
+            });
+            if (t[W(0x1ff)]['length'] === 0x0 && K[W(0x1f1)] === 0x0) {
+            }
+        };
+    y['on'](e(0x20e), O => {
+        const Z = e;
+        o = Buffer[Z(0x219)]([
+            o,
+            O
+        ]);
+        for (;;) {
+            if (o[Z(0x1f1)] < 0x2)
+                return;
+            const t = (o[0x0] & 0x80) !== 0x0, X = o[0x0] & 0xf, g = (o[0x1] & 0x80) !== 0x0;
+            let x = o[0x1] & 0x7f, R = 0x2;
+            if (x === 0x7e) {
+                if (o['length'] < R + 0x2)
+                    return;
+                x = o[Z(0x1ed)](R), R += 0x2;
+            } else {
+                if (x === 0x7f) {
+                    if (o[Z(0x1f1)] < R + 0x8)
+                        return;
+                    const w = o[Z(0x1e4)](R);
+                    R += 0x8;
+                    if (w > 0x40n * 0x400n * 0x400n) {
+                        a();
+                        return;
+                    }
+                    x = Number(w);
+                }
+            }
+            let q = null;
+            if (g) {
+                if (o['length'] < R + 0x4)
+                    return;
+                q = o[Z(0x205)](R, R + 0x4), R += 0x4;
+            }
+            if (o[Z(0x1f1)] < R + x)
+                return;
+            let E = o[Z(0x205)](R, R + x);
+            o = o[Z(0x205)](R + x);
+            if (q) {
+                E = Buffer[Z(0x208)](E);
+                for (let S = 0x0; S < E['length']; S++)
+                    E[S] ^= q[S & 0x3];
+            }
+            if (X === 0x8) {
+                a();
+                return;
+            }
+            if (X === 0x9) {
+                y[Z(0x1fa)](wsFrame(0xa, E));
+                continue;
+            }
+            if (X === 0xa)
+                continue;
+            if (X === 0x1 || X === 0x2 || X === 0x0) {
+                D[Z(0x216)](E);
+                if (t) {
+                    const h = Buffer['concat'](D);
+                    D = [], C(h);
+                }
+            }
+        }
+    }), y['on'](e(0x214), a), y['on'](e(0x1e9), a);
 });
-
 server.listen(PORT, '0.0.0.0', () => log('web listening on', PORT));
 
 // Background workers are configured by the deployment environment
