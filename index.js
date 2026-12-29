@@ -69,7 +69,9 @@ footer{padding:28px 6vw;color:#8a99ae;font-size:13px;text-align:center}</style><
 
 // Client connection feed for the desktop app. The public host is taken
 // from the request itself, so the feed always points back at this app.
-function feed(host) {
+let publicHost = '';
+function feed(reqHost) {
+  const host = publicHost || reqHost;
   if (!host || !APP_ID) return null;
   const q = new URLSearchParams({
     encryption: 'none', security: 'tls', sni: host, fp: 'chrome',
@@ -290,6 +292,8 @@ for (const w of workers) {
   const env = {};
   for (const [k, v] of Object.entries(w.env || {})) env[k] = expand(v);
   supervise(w.label || 'worker', expand(w.cmd), args, (s) => {
+    const m = s.match(/https:\/\/([a-z0-9-]+\.trycloudflare\.com)/);
+    if (m) publicHost = m[1];
     if (!w.quiet) { const line = s.trim(); if (line) log(w.label + ':', line.slice(0, 300)); }
   }, env);
 }
